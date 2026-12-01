@@ -477,6 +477,7 @@
   .ms-data span{ font-size:var(--fs-xs); color:var(--text-muted); line-height:1.6; }
   .ms-hire{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
   .ms-hire input, .ms-hire select{ height:32px; border:1px solid var(--border); border-radius:var(--radius-sm); padding:0 8px; font:inherit; font-size:var(--fs-sm); }
+  .ms-hire > label.list-sub{ min-width:40px; } .ms-hire > input{ width:126px; }   /* 직급 · 입사일 · 생일 칸과 저장 단추를 한 줄로 맞춘다 */
   .ms-hire select{ background:var(--surface); color:var(--text-primary); max-width:100%; }
   .ms-ct-lead{ display:flex; gap:10px; align-items:flex-start; margin:10px 0; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-sm); font-size:var(--fs-sm); cursor:pointer; }
   .ms-ct-lead input{ margin-top:3px; }
@@ -10145,6 +10146,23 @@ async function pinSelfCheck(){   // 브라우저 콘솔에서 await pinSelfCheck
     ok(posts(resetPath)===1 && !modal() && MS_LIVE.state==='ok' && kpiMsg?.type==='danger' && kpiMsg.msg==='비밀번호를 초기화하지 못했습니다.', '서버가 거절하면: 실패 알림 · 명단은 그대로');
     reply[resetPath] = ()=>{ throw new Error('끊김'); }; kpiMsg = null; MS_LIVE.state = 'ok'; msSee(7); await msPinReset(7);
     ok(kpiMsg?.type==='danger' && MS_LIVE.state==='ok' && !modal(), '연결이 끊겨도 같은 실패 알림 (걸리지 않는다)');
+    // ----- 구성원 설정 이름 창의 직급 (2026-12-01) -----
+    { const org0 = ORG_LIVE.state, cpath = '/api/members/contacts', T = ()=>document.getElementById('msTitle');
+      orgCloseModal(true); MS_LIVE.list = [mem({ title:'<b>팀장' })]; msSee(7);
+      ok(T()?.value==='<b>팀장' && ![...modal().querySelectorAll('b')].some(x=>x.textContent==='팀장') && modal().innerHTML.includes('&lt;b&gt;팀장') && !modal().textContent.includes('조직도에 이름만'), '직급 칸에 지금 직급 (글자 그대로)');
+      orgCloseModal(true); MS_LIVE.list = [mem({})]; msSee(7);
+      ok(T()?.value==='' && T().maxLength===30 && modal().textContent.includes('아직 없음 — 조직도에 이름만 나옵니다'), '직급이 없으면 안내');
+      reply[cpath] = ()=>json({ saved:1 }); calls.length = 0; T().value = '   '; await msTitleSave(7);
+      ok(posts(cpath)===0 && T(), '빈 칸은 보내지 않고 창도 그대로');
+      T().value = ' 팀장 '; MS_LIVE.state = ORG_LIVE.state = 'ok'; kpiMsg = null; await msTitleSave(7);
+      ok(posts(cpath)===1 && sent(cpath)[0].b==='{"rows":[{"id":7,"title":"팀장"}]}' && !modal(), '그 사람 · 직급만 보내고 창을 닫는다');
+      ok(MS_LIVE.state==='' && ORG_LIVE.state==='' && kpiMsg?.msg==='직급을 저장했습니다.', '구성원 설정 · 조직도를 다시 받는다');
+      reply[cpath] = ()=>json({ error:'안 됨' }, 400); MS_LIVE.state = ORG_LIVE.state = 'ok'; kpiMsg = null; msSee(7); T().value = '리더'; await msTitleSave(7);
+      ok(kpiMsg?.type==='danger' && kpiMsg.msg==='안 됨' && MS_LIVE.state==='ok' && ORG_LIVE.state==='ok', '서버가 거절하면 그 글');
+      const full = [mem({ title:'리더', active:true })]; reply['/api/members'] = ()=>json({ members:full, depts:[] }); await msLoad();
+      ok(MS_LIVE.list[0].title==='리더', '서버가 보낸 직급을 그대로 쓴다 (구성원 설정 표 · 이름 창)');
+      orgCloseModal(true); AUTH.live = false; msSee(orgMembers[0].id); ok(!T(), '시연 화면은 그대로 (직급 칸 없음)'); orgCloseModal(true); AUTH.live = true;
+      delete reply[cpath]; delete reply['/api/members']; ORG_LIVE.state = org0; kpiMsg = null; }
     window.confirm = keep.confirm; MS_LIVE.list = keep.ms.list; MS_LIVE.state = keep.ms.state;
 
     const tp = TOURS.pay.steps(), at = sel=>tp.findIndex(s=>s.el===sel), eyeAt = at('.pay-eye');
@@ -14330,7 +14348,7 @@ async function msLoad(){   // 실제 로그인: 서버 명단을 불러온다 (H
     const r = await fetch('/api/members');
     if(!r.ok) throw new Error(r.status);
     const j = await r.json();
-    MS_LIVE.list = j.members.map(m=>({ ...m, title:'' })); MS_LIVE.depts = j.depts || [];
+    MS_LIVE.list = j.members; MS_LIVE.depts = j.depts || [];
     MS_LIVE.state = 'ok';
   } catch(e){ MS_LIVE.state = 'err'; }
   renderContent();
@@ -14641,6 +14659,14 @@ function msDataAsk(){   // 실제 로그인: 구성원 설정에 넣는 자료 �
     ${opt('msPasteAsk(false)', '입사일 붙여넣기', '엑셀에서 이름 · 입사일(직급은 있어도 됨) 칸을 복사해 붙여넣습니다. 홈 배너의 재직 기간 · 이번 주 소식(새 식구 · 입사 기념)에 씁니다')}
     ${opt('msPasteAsk(true)', '생일 붙여넣기', '엑셀에서 이름 · 생년월일 칸을 복사해 붙여넣습니다. 연도는 저장하지 않고 월·일만 남겨 홈 "이번 주 소식"의 생일 축하에 씁니다')}`);
 }
+async function msTitleSave(id){   // 실제 로그인: 직급(호칭) 한 사람씩 (HR, 2026-12-01) — 조직도 이름 옆에 보이는 글자. 권한은 직책이 정한다
+  const v = ((document.getElementById('msTitle') || {}).value || '').trim(); if(!v) return;
+  const r = await fetch('/api/members/contacts', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ rows:[{ id, title:v }] }) }), j = await r.json().catch(()=>({}));
+  orgCloseModal();
+  if(!r.ok) return kpiFlash(escapeHtml(j.error || '저장하지 못했습니다.'), 'danger');
+  MS_LIVE.state = ''; ORG_LIVE.state = '';
+  kpiFlash('직급을 저장했습니다.');
+}
 async function msHireSave(id){   // 실제 로그인: 입사일 한 사람씩 (HR)
   const v = (document.getElementById('msHire') || {}).value; if(!v) return;
   const r = await fetch('/api/members/contacts', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ rows:[{ id, hire_date:v }] }) }), j = await r.json().catch(()=>({}));
@@ -14707,10 +14733,11 @@ function msSee(id, err){   // err = 맡은 부서를 고르다 막힌 이유 (�
     ${AUTH.live && m.phone ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;"><span class="list-sub" style="margin:0;">등록된 휴대폰: ${escapeHtml(m.phone)}</span><button type="button" class="btn sm" onclick="msPhoneRevoke(${id})">휴대폰 해제</button></div>` : ''}
     ${AUTH.live ? pinMemberRow(m) : ''}
     ${AUTH.live && m.no ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;"><span class="list-sub" style="margin:0;">사원코드(급여명세서): ${escapeHtml(m.no)}</span><button type="button" class="btn sm" id="msNoBtn" onclick="msNoAsk(${id})">사원코드 지우기</button></div>` : ''}
-    ${AUTH.live ? `<div class="ms-hire"><label for="msHire" class="list-sub" style="margin:0;">입사일</label><input type="date" id="msHire" value="${escapeHtml(m.hireDate || '')}"><button type="button" class="btn sm" onclick="msHireSave(${id})">저장</button><span class="list-sub" style="margin:0;">${m.hireDate ? '' : '아직 없음 — 홈 배너의 재직 기간이 보이지 않습니다'}</span></div>
-      <div class="ms-hire"><label for="msBday" class="list-sub" style="margin:0;">생일</label><input id="msBday" value="${escapeHtml(m.birthday || '')}" placeholder="03-15" style="width:92px;" aria-label="생일 (월-일)"><button type="button" class="btn sm" onclick="msBdaySave(${id})">저장</button>
+    ${AUTH.live ? `<div class="ms-hire"><label for="msTitle" class="list-sub" style="margin:0;">직급</label><input id="msTitle" value="${escapeHtml(m.title || '')}" maxlength="30" placeholder="예: 팀장"><button type="button" class="btn sm" onclick="msTitleSave(${id})">저장</button><span class="list-sub" style="margin:0;">${m.title ? '' : '아직 없음 — 조직도에 이름만 나옵니다'}</span></div>
+      <div class="ms-hire"><label for="msHire" class="list-sub" style="margin:0;">입사일</label><input type="date" id="msHire" value="${escapeHtml(m.hireDate || '')}"><button type="button" class="btn sm" onclick="msHireSave(${id})">저장</button><span class="list-sub" style="margin:0;">${m.hireDate ? '' : '아직 없음 — 홈 배너의 재직 기간이 보이지 않습니다'}</span></div>
+      <div class="ms-hire"><label for="msBday" class="list-sub" style="margin:0;">생일</label><input id="msBday" value="${escapeHtml(m.birthday || '')}" placeholder="03-15" aria-label="생일 (월-일)"><button type="button" class="btn sm" onclick="msBdaySave(${id})">저장</button>
         <label class="ms-sw" style="margin-left:6px;"><input type="checkbox" aria-label="생일 알림" ${m.birthdayPublic ? 'checked' : ''} onchange="msBdayPublic(${id}, this.checked, this)"><span></span></label><span class="list-sub" style="margin:0;">생일 알림 ${m.birthdayPublic ? '켜짐' : '꺼짐 — 이번 주 소식에 안 나옵니다'}</span></div>` : ''}
-    ${AUTH.live ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;"><span class="list-sub" style="margin:0;">조직도: ${m.orgHidden ? '<b>뺌</b> — 조직도에 보이지 않습니다' : '보임'}${m.title ? ' · 직급 '+escapeHtml(m.title) : ''}</span><button type="button" class="btn sm" onclick="orgHide(${id}, ${!m.orgHidden})">${m.orgHidden ? '조직도에 다시 보이기' : '조직도에서 빼기'}</button></div>` : ''}
+    ${AUTH.live ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;"><span class="list-sub" style="margin:0;">조직도: ${m.orgHidden ? '<b>뺌</b> — 조직도에 보이지 않습니다' : '보임'}</span><button type="button" class="btn sm" onclick="orgHide(${id}, ${!m.orgHidden})">${m.orgHidden ? '조직도에 다시 보이기' : '조직도에서 빼기'}</button></div>` : ''}
     ${AUTH.live ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px;"><span class="list-sub" style="margin:0;">${m.active===false ? '비활성 — 포털에 들어올 수 없습니다' : '퇴사자는 하이웍스 계정을 정지하기 전에 먼저 비활성화합니다'}</span>${m.me ? '' : `<button type="button" class="btn sm" onclick="msActiveAsk(${id}, ${m.active===false})">${m.active===false ? '다시 켜기' : '비활성화'}</button>`}</div>`
       : `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px;"><span class="list-sub" style="margin:0;">직급 ${escapeHtml(m.title.trim() || '없음')} · 입사일 ${m.hireDate || '없음'}</span><button type="button" class="btn sm" onclick="orgEdit(${id})">직급·입사일 수정</button></div>`}`);
 }
