@@ -328,7 +328,10 @@ def _voucher_rows(payload: dict) -> list[list]:
         if item["count"] < 1 or not item["km"] > 0 or item["fuel_cost"] < 0 or item["allowance"] < 0:
             raise ApiError("전표 항목 값이 올바르지 않습니다. 다시 담아 주세요.")
         cleaned.append(item)
-    return build_voucher_rows(applicant, team, cleaned)
+    try:
+        return build_voucher_rows(applicant, team, cleaned)
+    except ValueError as exc:  # 계정과목을 모르는 제조팀
+        raise ApiError(str(exc)) from exc
 
 
 @app.post("/api/voucher")
