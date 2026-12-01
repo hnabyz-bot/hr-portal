@@ -284,6 +284,15 @@ def check_org(hr, save) -> None:
     r = org(emp)
     ok(r.status_code == 200 and {"divisions", "members"} <= set(r.json)
        and any(d["name"] == "가상본부" and "가상팀" in d["teams"] for d in r.json["divisions"]), "조직도 명단 (본부 · 팀은 하이웍스 부서 그대로)")
+    # 하이웍스에서 없어진 부서(명단 동기화가 is_active = 0 으로 닫음)는 조직도 칸에 없다 (2026-12-01 조직발령). DB 에서는 지우지 않는다
+    x("INSERT INTO departments (code, name, level, parent_id, is_active) SELECT 'CLOSED-T', '가상닫힌팀', 'TEAM', id, 0 FROM departments WHERE name = '가상본부'")
+    x("INSERT INTO departments (code, name, level, is_active) VALUES ('CLOSED-D', '가상닫힌본부', 'DIVISION', 0)")
+    ds = {d["name"]: d["teams"] for d in org(emp).json["divisions"]}
+    ok("가상닫힌팀" not in ds["가상본부"] and "가상팀" in ds["가상본부"] and "가상닫힌본부" not in ds, "닫힌 부서(본부 · 팀)는 조직도에 없음")
+    x("UPDATE departments SET is_active = 1 WHERE code IN ('CLOSED-T', 'CLOSED-D')")
+    ds = {d["name"]: d["teams"] for d in org(emp).json["divisions"]}
+    ok("가상닫힌팀" in ds["가상본부"] and "가상닫힌본부" in ds, "다시 열리면 다시 보임")
+    x("DELETE FROM departments WHERE code IN ('CLOSED-T', 'CLOSED-D')")
     p2 = person(emp, 2)
     ok(p2 and p2["division"] == "가상본부" and p2["team"] == "가상팀" and p2["lead"] == "TEAM", "사람마다 본부 · 팀 · 직책")
     ok(person(emp, 5) is None, "비활성인 사람은 조직도에 없음")
