@@ -266,6 +266,22 @@ def check_phone(hr, save) -> None:
     auth._qr_rows = real
 
 
+def check_voucher() -> None:
+    """출장 전표의 귀속부서 · 계정과목 (2026-12-01): 화면은 하이웍스 팀 이름을 보내고 전표에는 ERP 이름으로."""
+    print("출장 전표")
+    emp = app.test_client()
+    login(emp, new_token("emp"))
+    trip = {"region": "수원", "count": 1, "km": 10, "fuel_cost": 1000, "allowance": 0}
+
+    def rows(team):
+        return emp.post("/api/voucher", base_url=BASE, headers=ORIGIN, json={"applicant": "가상직원", "team": team, "trips": [trip]})
+
+    r = rows("CsI제조팀")
+    ok(r.status_code == 200 and [(x[0], x[7]) for x in r.json["rows"]] == [("(제)C여비교통비", "CsI팀"), ("미지급금", "CsI팀")], "하이웍스 팀 이름 → ERP 귀속부서 · 계정과목")
+    r = rows("가상제조팀")
+    ok(r.status_code == 400 and "가상제조팀" in r.json["error"] and "rows" not in r.json, "계정과목을 모르는 제조팀은 전표를 만들지 않음 (400)")
+
+
 def check_org(hr, save) -> None:
     """조직도 실제 명단 (2026-10-19): 누구나 보는 명단 · 비공개 휴대폰 · 조직도에서 빼기 · 비상연락망 값."""
     print("조직도")
@@ -9544,6 +9560,7 @@ def main() -> int:
 
     check_phone(hr, save)
     check_org(hr, save)
+    check_voucher()
     check_led_dept(hr)
     check_news(hr)
     check_workspace(hr)

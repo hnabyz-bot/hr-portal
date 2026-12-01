@@ -178,6 +178,16 @@ def build_trip_result(
 VOUCHER_HEADERS = ["계정과목", "비용구분", "계정세목", "차변금액", "대변금액", "적요", "증빙", "귀속부서"]
 
 
+def voucher_team(team: str) -> tuple[str, str]:
+    """하이웍스 팀 이름 → (ERP 의 귀속부서 이름, 계정과목). 계정과목을 모르는 제조팀이면 ValueError — (판)으로 조용히 넘기지 않는다."""
+    key = "".join(team.split())
+    if key in app_config.VOUCHER_TEAMS:
+        return app_config.VOUCHER_TEAMS[key]
+    if "제조" in key:
+        raise ValueError(f"{team}의 계정과목이 아직 정해지지 않았습니다. 지원팀에 알려 주세요.")
+    return team, app_config.VOUCHER_ACCOUNT_DEFAULT
+
+
 def build_voucher_rows(applicant: str, team: str, trips: list[dict[str, Any]]) -> list[list[Any]]:
     """
     ERP 회계전표 입력창에 붙여넣을 줄을 만든다 (칸 순서는 VOUCHER_HEADERS).
@@ -185,7 +195,7 @@ def build_voucher_rows(applicant: str, team: str, trips: list[dict[str, Any]]) -
     출장 1건 = 유류비 한 줄 + (활동비가 있으면) 한 줄, 맨 끝에 미지급금 한 줄(대변 = 차변 합계).
     비용구분은 ERP가 계정과목에 맞춰 스스로 채우고 증빙은 직원이 ERP에서 고르므로 비워 둔다.
     """
-    account = app_config.VOUCHER_ACCOUNT_BY_TEAM.get(team, app_config.VOUCHER_ACCOUNT_DEFAULT)
+    team, account = voucher_team(team)
     rows: list[list[Any]] = []
     for trip in trips:
         memo = f"{applicant}_{trip['region']}_{trip['count']}건_{trip['km']:g}km"
@@ -242,6 +252,20 @@ if __name__ == "__main__":
                            {"price": 1600, "source": "가상", "is_fallback": False}, _rules)
     assert (_r.fuel_efficiency, _r.fuel_used_liters, _r.fuel_cost, _r.daily_allowance, _r.total_payment) == (8, 20.0, 32000, 30000, 62000)
     assert calculate_daily_allowance(120, 1, 0) == 0 and calculate_daily_allowance(10, 1, 30000) == 0
-    assert [build_voucher_rows("홍길동", team, _trips[:1])[0][0] for team in ("DR제조팀", "CsI팀", "솔루션 제조팀", "총무팀")] == [
-        "(제)D여비교통비", "(제)C여비교통비", "(제)S여비교통비", "(판)여비교통비"]
+    # 하이웍스 팀 이름 → ERP 의 귀속부서 이름 · 계정과목 (2026-12-01 인사담당자). 표에 없는 부서는 이름 그대로 · (판)
+    _v = lambda team: (lambda rows: (rows[0][0], rows[0][7], rows[-1][7]))(build_voucher_rows("홍길동", team, _trips[:1]))  # noqa: E731
+    assert [_v(t) for t in ("DR제조팀", "CsI제조팀", "솔루션제조팀", "Device개발팀", "Solution개발팀")] == [
+        ("(제)D여비교통비", "DR제조팀", "DR제조팀"), ("(제)C여비교통비", "CsI팀", "CsI팀"), ("(제)S여비교통비", "솔루션제조", "솔루션제조"),
+        ("(판)여비교통비", "Device 개발팀", "Device 개발팀"), ("(판)여비교통비", "Solution 개발팀", "Solution 개발팀")]
+    assert all(_v(t) == ("(판)여비교통비", t, t) for t in ("품질경영팀", "SCM팀", "지원팀", "총무팀", "영업팀", "사업개발팀", "처음보는팀"))
+    assert [_v(t)[:2] for t in ("CsI 제조팀", "솔루션 제조팀", "Device 개발팀", "CsI팀", "솔루션 개발팀")] == [
+        ("(제)C여비교통비", "CsI팀"), ("(제)S여비교통비", "솔루션제조"), ("(판)여비교통비", "Device 개발팀"), ("(제)C여비교통비", "CsI팀"),
+        ("(판)여비교통비", "Solution 개발팀")]  # 띄어쓰기는 무시 · 고치기 전 화면이 열려 있던 창의 옛 이름도 같은 부서로
+    for _t in ("가상제조팀", "제조 2팀"):  # 처음 보는 제조팀은 (판)으로 조용히 넘기지 않는다
+        try:
+            build_voucher_rows("홍길동", _t, _trips)
+        except ValueError as e:
+            assert _t in str(e)
+        else:
+            raise AssertionError(f"계정과목을 모르는 제조팀을 받았다: {_t}")
     print("경비 계산 자체 검증 통과")

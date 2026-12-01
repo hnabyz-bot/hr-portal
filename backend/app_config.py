@@ -64,13 +64,19 @@ DAILY_ALLOWANCE_AMOUNT = 20_000
 ONE_WAY_DISTANCE_THRESHOLD_KM = 100
 MIN_DESTINATIONS_FOR_ALLOWANCE = 3
 
-# 회계전표 입력용(ERP 붙여넣기) — 계정과목은 귀속부서에 따라 갈린다. 부서 이름은 조직도(화면 ORG_TREE)의 팀 이름과 같다.
-VOUCHER_ACCOUNT_BY_TEAM = {
-    "DR제조팀": "(제)D여비교통비",
-    "CsI팀": "(제)C여비교통비",
-    "솔루션 제조팀": "(제)S여비교통비",
-}
+# 회계전표 입력용(ERP 붙여넣기) — 하이웍스 팀 이름(띄어쓰기 무시) → (ERP 의 귀속부서 이름, 계정과목). 인사담당자 2026-12-01.
+# ERP 에 글자까지 같아야 한다. 여기 없는 부서는 하이웍스 이름 그대로 · VOUCHER_ACCOUNT_DEFAULT — 이름에 "제조"가 든 처음 보는 팀만 전표를 만들지 않는다.
 VOUCHER_ACCOUNT_DEFAULT = "(판)여비교통비"
+VOUCHER_TEAMS = {
+    "DR제조팀": ("DR제조팀", "(제)D여비교통비"),
+    "CsI제조팀": ("CsI팀", "(제)C여비교통비"),
+    "솔루션제조팀": ("솔루션제조", "(제)S여비교통비"),
+    "Device개발팀": ("Device 개발팀", VOUCHER_ACCOUNT_DEFAULT),
+    "Solution개발팀": ("Solution 개발팀", VOUCHER_ACCOUNT_DEFAULT),
+    # 2026-12-01 전 화면의 부서 이름 — 고치기 전 화면을 열어 둔 창에서 보내도 같은 부서로
+    "CsI팀": ("CsI팀", "(제)C여비교통비"),
+    "솔루션개발팀": ("Solution 개발팀", VOUCHER_ACCOUNT_DEFAULT),
+}
 VOUCHER_SUBACCOUNT_FUEL = "차량 주유 및 교통비"
 VOUCHER_SUBACCOUNT_ALLOWANCE = "국내출장비"
 VOUCHER_CREDIT_ACCOUNT = "미지급금"

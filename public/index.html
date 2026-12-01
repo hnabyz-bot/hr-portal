@@ -3318,6 +3318,7 @@ let expSearchCache = {};
 let expVoucher = [];                    // 전표에 담은 출장들 — 화면을 닫으면 사라진다 (저장은 로그인 이후)
 let expWho = { name:'', team:'' };      // 신청자 이름·귀속부서 — 로그인이 생기기 전까지는 이 브라우저가 기억한다
 try{ const saved = JSON.parse(localStorage.getItem('expWho') || '{}'); for(const k of ['name','team']) if(typeof saved[k]==='string') expWho[k] = saved[k]; }catch(_){}
+let expTeamPicked = false;              // 이 화면에서 귀속부서를 직접 골랐나 (안 골랐으면 본인 소속 팀)
 function expSaveWho(){ try{ localStorage.setItem('expWho', JSON.stringify(expWho)); }catch(_){} }
 const EXP_PRESETS = { yongin: '경기도 용인시 처인구 처인성로41-16', suwon: '경기도 수원시 신원로88' };
 
@@ -3528,12 +3529,19 @@ function expVoucherRemove(i){
   expVoucher.splice(i,1);
   expVoucherRender();
 }
+/* 귀속부서 (2026-12-01) — 실제 로그인이면 하이웍스 조직(GET /api/org)의 팀. 서버가 ERP 부서 이름 · 계정과목으로 바꿔 적는다(app_config VOUCHER_TEAMS). */
+function expTeams(tree){ return tree.flatMap(d=>d.teams.length ? d.teams : /팀$/.test(d.division) ? [d.division] : []); }   // 본부 아래 팀 + 맨 위에 있는 "…팀"(지원팀 · 총무팀)
+function expPickTeam(teams, saved, mine, picked){   // 이 화면에서 직접 고른 것 → 본인 소속 팀 → 전에 고른 것(팀 소속이 아닌 분). 목록에 없으면 다시 고르게
+  const t = !picked && teams.includes(mine) ? mine : saved;
+  return teams.includes(t) ? t : '';
+}
 function expVoucherRender(){
   const wrap = document.getElementById('expVoucherWrap');
   if(!wrap) return;
-  const won = n => n.toLocaleString('ko-KR');
-  const teams = ORG_TREE.flatMap(d=>d.teams);
-  if(!teams.includes(expWho.team)) expWho.team = '';   // 기억해 둔 부서가 조직도에서 없어졌으면 다시 고르게
+  if(AUTH.live && !ORG_LIVE.state) orgLoad();   // 다 불러오면 이 칸을 다시 그린다
+  const won = n => n.toLocaleString('ko-KR'), ready = !AUTH.live || orgLive(), teams = ready ? expTeams(orgTree()) : [];
+  if(ready) expWho.team = expPickTeam(teams, expWho.team, AUTH.live ? AUTH.me.department : '', expTeamPicked);
+  const first = ready ? '부서를 골라 주세요' : ORG_LIVE.state==='err' ? '부서를 불러오지 못했습니다 — 새로 고쳐 주세요' : '부서를 불러오는 중…';
   const total = expVoucher.reduce((sum,t)=>sum+t.fuel_cost+t.allowance, 0);
   const rows = expVoucher.map((t,i)=>`<tr><td>${t.date.slice(5).replace('-','/')}</td><td>${escapeHtml(t.region)} · ${t.count}건 · ${t.km}km</td><td class="num">${won(t.fuel_cost)}</td><td class="num">${won(t.allowance)}</td>
       <td class="num"><span style="font-size:var(--fs-xs); font-weight:600; color:var(--danger); cursor:pointer;" onclick="expVoucherRemove(${i})">삭제</span></td></tr>`).join('');
@@ -3543,7 +3551,7 @@ function expVoucherRender(){
     <div class="field-row">
       <div class="field"><label for="expVoucherName">신청자 이름</label><input id="expVoucherName" value="${escapeHtml(expWho.name)}" oninput="expSetName(this)" placeholder="예: 홍길동"/></div>
       <div class="field"><label for="expVoucherTeam">귀속부서</label>
-        <select id="expVoucherTeam" onchange="expWho.team=this.value; expSaveWho()"><option value="">부서를 골라 주세요</option>${teams.map(t=>`<option ${t===expWho.team?'selected':''}>${escapeHtml(t)}</option>`).join('')}</select>
+        <select id="expVoucherTeam" ${ready?'':'disabled'} onchange="expWho.team=this.value; expTeamPicked=true; expSaveWho()"><option value="">${first}</option>${teams.map(t=>`<option ${t===expWho.team?'selected':''}>${escapeHtml(t)}</option>`).join('')}</select>
       </div>
     </div>
     ${expVoucher.length ? `
@@ -3554,13 +3562,13 @@ function expVoucherRender(){
     <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
       <span class="btn primary" onclick="expVoucherDownload()">${icon('download')} 전표 엑셀 내려받기</span>
       <span class="btn" onclick="expVoucherCopy()">${icon('file')} 표 복사 (엑셀 없이 바로 붙여넣기)</span>
-    </div>` : `<div class="placeholder-note">경비를 계산한 뒤 "전표에 담기"를 누르면 여기에 쌓입니다. 여러 건을 담아 한 번에 내려받을 수 있습니다. 화면을 닫으면 목록은 사라지고, 이름과 부서는 이 PC에 기억됩니다.</div>`}
+    </div>` : `<div class="placeholder-note">경비를 계산한 뒤 "전표에 담기"를 누르면 여기에 쌓입니다. 여러 건을 담아 한 번에 내려받을 수 있습니다. 화면을 닫으면 목록은 사라지고, 이름은 이 PC에 기억되고, 귀속부서는 본인 소속 팀이 먼저 골라져 있습니다.</div>`}
     <div id="expVoucherMsg" style="margin-top:12px;"></div>
   </div>`;
 }
 function expVoucherPayload(){   // 이름·부서가 비었으면 안내하고 null
   const msg = document.getElementById('expVoucherMsg');
-  if(!expWho.name.trim() || !expWho.team){ msg.innerHTML = expErrorBox('신청자 이름과 귀속부서를 먼저 적어 주세요.'); return null; }
+  if(!expWho.name.trim() || !expWho.team || (AUTH.live && !orgLive())){ msg.innerHTML = expErrorBox('신청자 이름과 귀속부서를 먼저 적어 주세요.'); return null; }
   msg.innerHTML = '';
   return { applicant:expWho.name.trim(), team:expWho.team, trips:expVoucher.map(({region,count,km,fuel_cost,allowance})=>({region,count,km,fuel_cost,allowance})) };
 }
@@ -3591,6 +3599,14 @@ function expSelfCheck(){   // 브라우저 콘솔에서 expSelfCheck() 실행
   ok(expRegionOf(['부산광역시 해운대구 센텀로 1','경기도 평택시 중앙로 1','경기도 평택시 평택로 2'])==='부산·평택', '광역시·같은 지역은 한 번');
   ok(expRegionOf(['충청북도 음성군 대소면'])==='음성', '군 이름');
   ok(expRegionOf(['출장지 1','출장지 2'])==='', '거리 직접 입력은 빈칸(직접 적음)');
+  const tree = [{ division:'임원', teams:[] }, { division:'가본부', teams:['가팀', '나팀'] }, { division:'새본부', teams:[] }, { division:'다팀', teams:[] }];
+  ok(expTeams(tree).join()==='가팀,나팀,다팀', '귀속부서: 본부 아래 팀 + 맨 위에 있는 팀 (임원 · 팀 없는 본부는 없음)');
+  ok(expTeams(ORG_TREE).join()===ORG_TREE.flatMap(d=>d.teams).join(), '시연은 시연 조직의 팀');
+  const T = ['가팀', '나팀'];
+  ok(expPickTeam(T, '나팀', '가팀', false)==='가팀', '처음엔 본인 소속 팀 (전에 고른 부서보다 먼저 — 옮긴 분이 옛 부서로 올리지 않게)');
+  ok(expPickTeam(T, '나팀', '가팀', true)==='나팀', '직접 고르면 고른 부서');
+  ok(expPickTeam(T, '나팀', '가본부', false)==='나팀' && expPickTeam(T, '', '가본부', false)==='', '팀 소속이 아니면 전에 고른 부서');
+  ok(expPickTeam(T, '없어진팀', '가본부', false)==='' && expPickTeam(T, '없어진팀', '', true)==='', '없어진 부서는 다시 고르게');
   return 'expSelfCheck 통과';
 }
 
@@ -3902,7 +3918,7 @@ function orgLoad(){
       ORG_LIVE.tree = j.divisions.map(d=>({ division:d.name, teams:d.teams, noHead:!j.members.some(m=>m.division===d.name && m.lead==='DIVISION') }));
       ORG_LIVE.state = 'ok';
     } catch(e){ ORG_LIVE.state = 'err'; }
-    renderContent();
+    if(document.getElementById('expVoucherWrap')) expVoucherRender(); else renderContent();   // 경비 산출기에서는 전표 칸만 — 화면을 통째로 다시 그리면 적던 출장지가 지워진다
   })().finally(()=>{ orgLoading = null; });
   return orgLoading;
 }
