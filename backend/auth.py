@@ -657,12 +657,12 @@ EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 @bp.get("/api/org")
 def org_list() -> Response:
-    """로그인한 누구나. 비활성·조직도에서 뺀 사람은 없다. 비공개 휴대폰은 본인과 HR 에게만 (비상연락망 관리)."""
+    """로그인한 누구나. 비활성·조직도에서 뺀 사람과 하이웍스에서 없어져 닫힌 부서는 없다. 비공개 휴대폰은 본인과 HR 에게만 (비상연락망 관리)."""
     conn, a = _db(), g.actor
     divisions = [{"id": r[0], "name": r[1], "teams": []} for r in conn.execute(
-        "SELECT id, name FROM departments WHERE level = 'DIVISION' ORDER BY id")]
+        "SELECT id, name FROM departments WHERE level = 'DIVISION' AND is_active = 1 ORDER BY id")]
     by_id = {d["id"]: d for d in divisions}
-    for tid, name, parent in conn.execute("SELECT id, name, parent_id FROM departments WHERE level = 'TEAM' ORDER BY id"):
+    for tid, name, parent in conn.execute("SELECT id, name, parent_id FROM departments WHERE level = 'TEAM' AND is_active = 1 ORDER BY id"):
         if parent in by_id:
             by_id[parent]["teams"].append(name)
     out = []
